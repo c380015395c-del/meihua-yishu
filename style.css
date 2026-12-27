@@ -323,46 +323,61 @@ fieldset {
 }
 legend {
   padding: 0;
-  margin-bottom: 12px;
+  width: 100%;
+  margin-bottom: 10px;
   font-size: 16px;
   font-weight: 600;
   letter-spacing: 0.09em;
+}
+#lunar-now {
+  float: right;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 25px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
 }
 .methods,
 #number-fields {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: 12px;
+}
+.methods {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 .method {
-  padding: 16px 18px;
+  min-height: 53px;
+  padding: 10px 6px;
   display: flex;
   align-items: center;
+  justify-content: center;
   position: relative;
-  gap: 15px;
+  gap: 9px;
   background: #fffdf7ce;
-  border-radius: 12px;
+  border-radius: 10px;
   cursor: pointer;
   transition:
     background 0.18s,
     border-color 0.18s;
 }
 .method > svg {
-  width: 29px;
-  height: 29px;
+  width: 22px;
+  height: 22px;
   color: #6d6153;
 }
 .method strong {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0.075em;
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: 0.045em;
+  white-space: nowrap;
 }
-.method small {
-  display: block;
-  line-height: 1.4;
-  margin-top: 2px;
+#method-note {
+  margin-top: 9px;
+  color: #665d50;
   font-size: 13px;
-  color: var(--muted);
+  line-height: 1.6;
 }
 .method input {
   position: absolute;
@@ -390,27 +405,25 @@ legend {
   border-color: #b74233;
 }
 .tick {
-  margin-left: auto;
-  border-radius: 50%;
-  border: 1px solid #c5bcb0;
+  display: none;
+  position: absolute;
+  top: -1px;
+  right: -1px;
   width: 17px;
-  height: 17px;
-  display: grid;
+  height: 16px;
+  pointer-events: none;
+  border-radius: 0 10px 0 8px;
+  background: var(--red);
+  color: white;
   place-items: center;
-  flex: none;
 }
 .tick svg {
-  color: transparent;
-  width: 12px;
-  height: 12px;
-  stroke-width: 2.8;
+  width: 11px;
+  height: 11px;
+  stroke-width: 2.5;
 }
 .method:has(:checked) .tick {
-  background: var(--red);
-  border-color: var(--red);
-}
-.method:has(:checked) .tick svg {
-  color: white;
+  display: grid;
 }
 #number-fields {
   margin-top: 12px;
@@ -706,29 +719,27 @@ legend {
   }
   .methods,
   #number-fields {
-    gap: 10px;
+    gap: 8px;
   }
   .method {
-    padding: 13px 10px;
-    gap: 7px;
+    padding: 8px 1px;
+    gap: 4px;
+    flex-direction: column;
+    min-height: 64px;
   }
   .method > svg {
-    width: 22px;
-    height: 22px;
+    width: 21px;
+    height: 21px;
   }
   .method strong {
-    font-size: 15px;
+    font-size: 14px;
+    letter-spacing: 0;
   }
-  .method small {
-    font-size: 11px;
+  #method-note {
+    font-size: 12px;
   }
-  .tick {
-    width: 14px;
-    height: 14px;
-  }
-  .tick svg {
-    width: 11px;
-    height: 11px;
+  #lunar-now {
+    font-size: 12px;
   }
   #number-fields input {
     font-size: 16px;
@@ -760,11 +771,6 @@ legend {
   #examples button svg {
     display: none;
   }
-  .tick {
-    position: absolute;
-    right: 9px;
-    top: 13px;
-  }
 }
 @media (max-width: 366px) {
   #examples {
@@ -773,11 +779,11 @@ legend {
   #examples button {
     padding: 4px 7px;
   }
-  .method > svg {
-    display: none;
+  .method strong {
+    font-size: 13px;
   }
-  .method {
-    padding: 11px;
+  .methods {
+    gap: 6px;
   }
   .invitation {
     font-size: 13px;
@@ -1062,8 +1068,27 @@ summary svg {
   width: 17px;
   height: 17px;
 }
-details[open] summary svg {
+details[open] > summary svg {
   transform: rotate(90deg);
+}
+.stroke-counts {
+  background: #faf5eb;
+  border: none;
+  padding: 0 12px;
+  margin-block: 7px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.stroke-counts > summary {
+  color: var(--red);
+  padding-block: 8px;
+}
+#repeat-note {
+  padding: 9px 12px;
+  background: #fff3e9;
+  color: #8b3b29;
+  border-radius: 8px;
+  font-size: 14px;
 }
 details p {
   padding: 4px 0;

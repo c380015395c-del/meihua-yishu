@@ -1,5 +1,5 @@
-import { calendar, cast, checkQuestion } from './engine.js'
-import { explain, localReply } from './reading.js'
+import { calendar, cast, checkQuestion, methods, randomDraw } from './engine.js?v=3'
+import { explain, localReply } from './reading.js?v=3'
 import { platforms, findPlatform, chatAddress } from './providers.js'
 import {
   applyProfile,
@@ -9,7 +9,7 @@ import {
   listModels,
   normalizeAddress,
   testProfile,
-} from './ai-client.js?v=2'
+} from './ai-client.js?v=3'
 
 const $ = (selector) => document.querySelector(selector)
 const esc = (value) =>
@@ -29,6 +29,11 @@ const icons = {
   coin: '<circle cx="12" cy="12" r="9.5"/><path d="M9 9h6v6H9z"/>',
   search: '<circle cx="10.6" cy="10.6" r="7.4"/><path d="m16 16 5.5 5.5"/>',
   clock: '<circle cx="12" cy="12" r="9.4"/><path d="M12 6.5v6l4 2"/>',
+  precise: '<circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 0v4m6 2 2-2m-8 8 3-4"/>',
+  brush: '<path d="M4 20c3-2 0-6 5-7l3 3c-1 4-4 4-8 4Zm5-7L18 3c2-2 4 0 3 2L12 16m-1-5 3 3"/>',
+  combined:
+    '<path d="M3 4h12m-6-2v2m4 0c-1 5-5 9-11 12m3-9c1 2 2 4 5 5"/><circle cx="16.5" cy="15.5" r="5.5"/><path d="M16.5 12.5v3l2 1.5"/>',
+  count: '<path d="M9 3 6 21M18 3l-3 18M4 9h17M3 15h17"/>',
   dice: '<g transform="rotate(-12 12 12)"><rect width="17" height="17" x="3.5" y="3.5" rx="4"/><path stroke-width="2.4" d="M8 8v.1M16 8v.1M12 12v.1M8 16v.1M16 16v.1"/></g>',
   close: '<path d="m6 6 12 12M6 18 18 6"/>',
   check: '<path d="m5 12 4.5 5L19 7"/>',
@@ -123,8 +128,29 @@ $('#erase').onclick = () => {
   question.focus()
 }
 question.oninput = syncQuestion
+const methodOptions = {
+  combined: ['combined', '按问题的字数、笔画和当前分秒起卦。'],
+  time: ['clock', '按农历日期与时辰起卦。同日同一时辰，卦象相同。'],
+  precise: ['precise', '按农历日期、时辰和当前分秒起卦，与问题文字无关。'],
+  text: ['brush', '按字数、笔画和字序起卦。相同文字随时可复现。'],
+  numbers: ['count', '凭直觉报两个数。数字和顺序相同，卦象相同。'],
+  random: ['dice', '起卦时随机抽取上卦、下卦和动爻。追问时沿用原卦。'],
+}
+$('.methods').innerHTML = Object.entries(methods)
+  .map(
+    ([value, label]) => `
+  <label class="method">
+    <input type="radio" name="method" value="${value}" ${value === 'combined' ? 'checked' : ''} aria-describedby="method-note">
+    ${icon(methodOptions[value][0])}
+    <strong>${label}</strong>
+    <span class="tick">${icon('check')}</span>
+  </label>`,
+  )
+  .join('')
 function syncMethod() {
-  $('#number-fields').hidden = form.elements.method.value !== 'numbers'
+  const method = form.elements.method.value
+  $('#number-fields').hidden = method !== 'numbers'
+  $('#method-note').textContent = methodOptions[method][1]
   report($('#form-error'))
 }
 form.onchange = (e) => {
@@ -191,7 +217,7 @@ function showHistory() {
             .map((r) => {
               const g = cast(r)
               return `<div class="record"><button data-view="${r.id}"><strong>${esc(r.question)}</strong>
-        <small>${g.cal.date}　${g.original.name} 之 ${g.changed.name}${r.note ? ' · 已复盘' : ''}</small></button>
+        <small>${g.timestamp} · ${g.methodName}　${g.original.name} 之 ${g.changed.name}${r.note ? ' · 已复盘' : ''}</small></button>
         <button class="icon-button" data-delete="${r.id}" aria-label="删除本条卦录">${icon('trash')}</button></div>`
             })
             .join('')
@@ -237,12 +263,16 @@ $('#guide-open').onclick = () =>
     '起卦指南',
     `
   <h3>一卦只问一件事</h3><p>把事情和时间范围说清楚，例如“下周与客户谈合作，我该注意什么？” 不需要提供姓名或生辰。</p>
-  <h3>时间起卦</h3><p>按点击起卦时的北京时间，以农历年支数、月、日之和取上卦，再加时支数取下卦和动爻。子为 1，亥为 12，23 点进入子时，零点换日，闰月沿用原月数。同一日的同一时辰排出的卦相同。</p>
+  <h3>文字＋时间 · 默认</h3><p>把文字和精细时间各自的上卦数、下卦数、动爻数对应相加，再分别取余。按点击时的北京时间计算，精确到秒。同一秒提交同样的文字会得到同一卦。</p>
+  <h3>传统时间</h3><p>按北京时间，以农历年支数、月、日之和取上卦，再加时支数取下卦和动爻。子为 1，亥为 12，23 点进入子时，零点换日，闰月沿用原月数。同一日的同一时辰排出的卦相同。</p>
+  <h3>精细时间</h3><p>在传统时间的三个取数上，上卦加分钟，下卦加秒数，动爻加分、秒四个数字之和。例如 12 分 34 秒，动爻加 1＋2＋3＋4。</p>
+  <h3>文字起卦</h3><p>忽略标点和空格，文字分两半，单数时后半多一字。两段分别求和取上下卦。每字数值乘以从 1 开始的序号，合计再加字数取动爻。汉字按字表笔画，英文字母 A 至 Z 取 1 至 26，数字按自身数值，其余未收录的文字按 1 计。</p>
   <h3>报数起卦</h3><p>凭直觉写两个 1 到 999 的整数。第一个数取上卦，第二个数取下卦，两数之和取动爻，不另加时辰。</p>
+  <h3>随机起卦</h3><p>浏览器分别从 1 至 8、1 至 8、1 至 6 中等概率抽取三个数。查看卦录和继续追问都沿用初次结果。</p>
   <h3>如何读卦</h3><p>卦数除以 8 取余，动爻除以 6 取余，余零分别取 8、6。爻从下往上数。以本卦看当下，互卦看过程，变卦看变化。红色标出本卦动爻。</p>
   <p>可在结果页展开推演依据，或沿用原卦追问。若有新事情，请另起一卦。</p>
   <h3>使用自己的模型</h3><p>点右上角「AI 设置」，选择发放密钥的平台，核对域名后填写专用密钥。可直接用推荐模型，也可以点「获取模型」或手动填写模型 ID。其他接口请选择「自定义」。点「测试连接」后再「应用设置」。服务商须允许浏览器跨域调用。密钥仅在本页内存中使用，刷新后需重新填写。</p>
-  <p class="muted">时间法及体用参考《梅花易数》卷一至卷三。报数法和白话短释为本应用选用的解读方式。卦象不能可靠预测未来，重要决定请依据事实和专业意见。</p>`,
+  <p class="muted">传统时间法及体用参考《梅花易数》。文字、精细时间、文字＋时间与随机取数为本应用的现代扩展。共 64 种本卦、6 个动爻位置，输入不同也可能同卦。卦象不能可靠预测未来，重要决定请依据事实和专业意见。</p>`,
   )
 
 const privacy =
@@ -562,23 +592,66 @@ function draw(title, h, line = 0) {
     <figcaption>${h.name}</figcaption><span>上${h.upper.label} · 下${h.lower.label}</span></figure>`
 }
 
+function castLabel(r, g) {
+  if (r.method === 'numbers' || r.method === 'random') {
+    return g.methodName + ' · ' + (r.method === 'numbers' ? g.inputs.slice(0, 2) : g.inputs).join('、')
+  }
+  return g.methodName
+}
+
 function proof(r, g) {
   const {
     cal,
     inputs: [a, b, c],
     original,
+    text,
   } = g
-  const source =
-    r.method === 'time'
-      ? `${cal.yearName[1]}年取 ${cal.yearNumber}，农历${cal.leap ? '闰' : ''}${cal.month} 月 ${cal.day} 日，${cal.hourName}取 ${cal.hourNumber}。上卦取数 ${cal.yearNumber} + ${cal.month} + ${cal.day} = ${a}，加时数得 ${b}，用于下卦及动爻。`
-      : `第一个数 ${a} 取上卦，第二个数 ${b} 取下卦。两数相加为 ${c}，取动爻。`
+  const source = []
+  if (text) {
+    const { chars, values, split, left, right, weighted, line } = text
+    const chunk = (start, end) =>
+      chars
+        .slice(start, end)
+        .map((ch, i) => esc(ch) + ' ' + values[start + i])
+        .join(' · ')
+    source.push(
+      `共 ${chars.length} 个有效字符。前 ${split} 字合计 ${left}，后 ${chars.length - split} 字合计 ${right}。各字数值乘以序号后合计 ${weighted}，再加字数得 ${line}。`,
+    )
+    source.push(`<details class="stroke-counts"><summary>逐字核对取数 ${icon('next')}</summary>
+      <p>前段　${chunk(0, split)}</p><p>后段　${chunk(split)}</p>
+      <p class="muted">忽略空格和标点。汉字取笔画数，字母按 A 至 Z 取 1 至 26，数字取原值，其他文字取 1。笔画取自 Unicode 17.0 字表，字形差异可能影响计数。</p></details>`)
+  }
+  if (['time', 'combined', 'precise'].includes(r.method)) {
+    const day = cal.yearNumber + cal.month + cal.day
+    const hour = day + cal.hourNumber
+    source.push(
+      `${cal.label}。以年支、农历月、日相加，${cal.yearNumber} ＋ ${cal.month} ＋ ${cal.day} ＝ ${day}。加${cal.hourName}的 ${cal.hourNumber} 得 ${hour}。`,
+    )
+    if (r.method === 'time')
+      source.push(`上卦取 ${day}，下卦和动爻都取 ${hour}。同一日的同一时辰内，问题内容和分秒不影响卦象。`)
+    else {
+      const clock = [cal.minute, cal.second].map((n) => String(n).padStart(2, '0')).join('')
+      source.push(
+        `${cal.minute} 分 ${cal.second} 秒，分秒各位相加为 ${[...clock].join(' ＋ ')} ＝ ${g.clockDigits}。`,
+      )
+      source.push(
+        `上卦取 ${day} ＋ ${cal.minute}${text ? ' ＋ ' + text.left : ''} ＝ ${a}。<br>下卦取 ${hour} ＋ ${cal.second}${text ? ' ＋ ' + text.right : ''} ＝ ${b}。<br>动爻取 ${hour} ＋ ${g.clockDigits}${text ? ' ＋ ' + text.line : ''} ＝ ${c}。`,
+      )
+    }
+  } else if (r.method === 'numbers') {
+    source.push(`第一个数 ${a} 取上卦，第二个数 ${b} 取下卦。两数相加为 ${c}，取动爻。`)
+  } else if (r.method === 'random') {
+    source.push(`本次由浏览器独立抽取上卦 ${a}、下卦 ${b} 和动爻 ${c}。回看或追问时沿用这三个数。`)
+  } else {
+    source.push(`前段取上卦，后段取下卦，序号加权总数加字数取动爻。起卦时间不参与计算。`)
+  }
   const calc = (v, mod) => `${v} ÷ ${mod} 余 ${v % mod}${v % mod === 0 ? '，取 ' + mod : ''}`
   return `<details><summary>查看推演依据 ${icon('next')}</summary>
-    <p>${source}</p>
+    ${source.map((s) => (s.startsWith('<details') ? s : `<p>${s}</p>`)).join('')}
     <p>上卦　${calc(a, 8)}，为${original.upper.name}。<br>下卦　${calc(b, 8)}，为${original.lower.name}。<br>动爻　${calc(c, 6)}，为${g.lineName}。</p>
     <p>从下往上，以第 2 至 4 爻为下卦，第 3 至 5 爻为上卦，合成互卦「${g.mutual.name}」。本应用对乾、坤两卦也沿用这一取法。</p>
     <p>${g.lineName}由${original.lines[g.moving - 1] === '1' ? '阳转阴' : '阴转阳'}，得「${g.changed.name}」。不动的一卦为体，含动爻的一卦为用。${g.body.label}为体，${g.use.label}为用，形成${g.current}。变后${g.after.label}为用，形成${g.later}。</p>
-    <p class="muted">参考《梅花易数》卷一「年月日时起例」、卷三「体用互变之诀」。卦义短释为现代转述。</p>
+    <p class="muted">${r.method === 'time' ? '传统时间起卦参考《梅花易数》年、月、日、时的取数方式。' : r.method === 'numbers' ? '本应用报数法不另加时辰。' : '此取数法为本应用的现代扩展。'}体用和互变参考《梅花易数》。卦义短释为现代转述。</p>
     </details>`
 }
 
@@ -621,8 +694,9 @@ function reading(r) {
     <button id="copy">${icon('copy')}复制卦例</button>
   </div>
   <article class="box">
-    <p class="date">${r.method === 'time' ? '时间起卦' : '报数起卦　' + g.inputs.slice(0, 2).join('、')}　${g.cal.date} 北京时间</p>
+    <p class="date">${castLabel(r, g)}　${g.timestamp} 北京时间</p>
     <h2 tabindex="-1">${esc(r.question)}</h2>
+    <p id="repeat-note" role="status" hidden></p>
     <div class="charts">${draw('本卦', g.original, g.moving)}${draw('互卦', g.mutual)}${draw('变卦', g.changed)}</div>
     <div class="traits"><span>${g.lineName}动</span><span>体 · ${g.body.label}</span><span>用 · ${g.use.label}</span><span>${g.current}</span></div>
     ${proof(r, g)}
@@ -666,8 +740,8 @@ function reading(r) {
     try {
       const text = [
         r.question,
-        g.cal.date + ' 北京时间 · ' + g.cal.label,
-        r.method === 'time' ? '时间起卦' : '报数起卦 ' + g.inputs.slice(0, 2).join('、'),
+        g.timestamp + ' 北京时间 · ' + g.cal.label,
+        castLabel(r, g),
         `本卦 ${g.original.name}，互卦 ${g.mutual.name}，变卦 ${g.changed.name}，${g.lineName}动。`,
         `体为${g.body.label}，用为${g.use.label}，${g.current}。`,
         view.title,
@@ -802,6 +876,30 @@ if (new URLSearchParams(location.search).has('settings')) {
   showSettings()
 }
 
+// Compare only consecutive new casts in this page, without retaining the question.
+let previousCast
+function compareCast(method, g) {
+  const last = previousCast
+  const inputs = g.inputs.join(',')
+  const pair = g.original.name + g.lineName
+  previousCast = { method, pair, inputs }
+  if (last?.pair !== pair) return
+  const same = last.method === method && last.inputs === inputs
+  const reasons = {
+    time: '传统时间按农历日期和时辰取数，同一时辰内可改用「文字＋时间」。',
+    numbers: '两次报数及顺序相同，排卦结果也相同。',
+    precise: '两次用于起卦的时间取数相同。',
+    random: '两次独立抽取的三个数恰好相同。',
+    text: '两次文字取数相同。标点、空格和提交时间不参与计算。',
+    combined: '两次文字与时间合计的三个数相同。相同问题在同一秒会得到同一卦。',
+  }
+  report(
+    $('#repeat-note'),
+    '与上次同卦同爻。' +
+      (same ? reasons[method] : '上卦、下卦和动爻取余后的结果相同。可展开推演依据核对。'),
+  )
+}
+
 form.onsubmit = (e) => {
   e.preventDefault()
   const method = form.elements.method.value
@@ -812,18 +910,19 @@ form.onsubmit = (e) => {
           return /^\d{1,3}$/.test(value) ? Number(value) : 0
         })
       : null
-  let record
+  let record, result
   try {
     record = {
       question: checkQuestion(question.value),
       method,
       numbers,
       at: Date.now(),
+      draw: method === 'random' ? randomDraw() : undefined,
       id: crypto.randomUUID(),
       chat: [],
       remember: keep,
     }
-    cast(record)
+    result = cast(record)
   } catch (err) {
     report($('#form-error'), err.message)
     if (!record) question.focus()
@@ -832,6 +931,7 @@ form.onsubmit = (e) => {
   }
   save(record)
   visit(record)
+  compareCast(method, result)
   form.reset()
   syncQuestion()
   syncMethod()

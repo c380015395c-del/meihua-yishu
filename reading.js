@@ -126,29 +126,77 @@ const reflections = {
 }
 const relationOrder = ['用生体', '体生用', '体克用', '用克体', '体用比和']
 
+// Practical prompts for six moving-line positions, not quotations from a classical text.
+const angles = [
+  '先看起点，哪些前提还没有确认？',
+  '先看手头条件，哪些准备可以自己完成？',
+  '留意过渡阶段，有没有急着推进而遗漏的细节？',
+  '看看外部条件，接下来还需要谁配合？',
+  '回到关键选择，你最想保住的是什么？',
+  '想想如何收尾，到了什么情况就该停下来复盘？',
+]
+const steps = {
+  面试: [
+    '圈出岗位说明里最重要的一项要求，准备一个自己实际做过的例子。',
+    '把自我介绍说给朋友听，请对方复述一下你最突出的优势。',
+    '挑一段容易被追问的经历，把自己负责的部分和团队成果梳理清楚。',
+    '向招聘方确认接下来的流程和需要补充的材料。',
+    '给面试官准备一个能确认入职后工作重点的问题。',
+    '记下对方约定的反馈时间，过期后再礼貌询问一次。',
+  ],
+  事业: [
+    '写下想改变现状的首要原因，找一件最近发生的事来验证它。',
+    '选一项目标岗位常用的技能，试着独立完成一个小任务。',
+    '先用一个小项目试试新的工作方向，记录实际投入和收获。',
+    '找一位做过类似工作的人，了解实际职责和最常见的困难。',
+    '把最看重的两项条件排出先后，再对照眼前的选择。',
+    '列出手头还没完成的承诺，想好哪些要交接，哪些可以先做完。',
+  ],
+  合作: [
+    '请双方各用一句话描述预期成果，看看理解是否一致。',
+    '列出第一阶段所需的资源，标出尚未落实的部分。',
+    '先试做一个小样，确认对方的反馈后再扩大投入。',
+    '把下一步负责人、交付内容和时间写进同一条确认消息。',
+    '找出分歧最大的一项条件，准备两个可以讨论的方案。',
+    '对照约定核对已完成的内容，记录还有哪些事项需要确认。',
+  ],
+  学业: [
+    '做一组基础题，标出真正不理解的知识点。',
+    '关掉笔记，用自己的话讲清最近学过的一个概念。',
+    '把错题分成理解、审题和时间分配三类，先处理最常见的一类。',
+    '带着一道具体难题请教老师或同学，对照两种解法。',
+    '对照考核标准，给最影响结果的薄弱项安排一次专项练习。',
+    '按正式要求做一次限时演练，结束后只挑一个问题改进。',
+  ],
+}
+
 export function explain(g, question) {
   const [, topic, focus, action] = contexts.find(([pattern]) => pattern.test(question))
-  const [start, first] = reads[g.current]
-  const [end, final, advice] = reads[g.later]
+  const [, first] = reads[g.current]
+  const [, final, advice] = reads[g.later]
   const sensitive = topic === '重要事项'
   const title = sensitive
     ? '先核实情况，再作判断'
-    : g.current === g.later
-      ? start + '，留意过程'
-      : '眼下' + start + '，后续' + end
+    : [g.original, g.changed].map((h) => h.theme.split('，')[1]).join('，')
   const summary = sensitive
     ? '卦象无法判断健康、安全或法律问题。上方卦图仅展示传统排卦过程。'
-    : `就${focus}而言，本卦为「${g.original.name}」，有“${g.original.theme}”之意。${g.current}，可理解为${first}。变卦转为「${g.changed.name}」，${g.later}，提示${advice}。`
+    : `就${focus}而言，本卦「${g.original.name}」取“${g.original.theme.split('，')[0]}”之意。${g.current}，可理解为${first}。${g.lineName}动，转为「${g.changed.name}」，取“${g.changed.theme.split('，')[0]}”之意。${g.later}，提示${advice}。`
   const prompt = reflections[topic]?.[relationOrder.indexOf(g.current)]
-  const middle =
-    `互卦「${g.mutual.name}」有“${g.mutual.theme}”之意。` +
-    (prompt ? '结合眼下的体用关系，可以想一想，' + prompt : '事情推进时，可以留意哪些条件正在变化。')
+  const middle = `互卦「${g.mutual.name}」有“${g.mutual.theme}”之意。` + (prompt || angles[g.moving - 1])
   const later = `${g.lineName}动，${g.use.label}变为${g.after.label}，${g.body.label}为体不变。变卦取象为“${g.changed.theme}”，按${g.later}解读，${final}。`
   const extra =
     topic === '寻物'
       ? `按变卦的${g.after.name}象，可把${g.after.direction}方的${g.after.place}列入排查范围。这只是联想线索，无法定位物品。`
       : ''
-  return { topic, title, summary, middle, later, action: extra + action, sensitive }
+  return {
+    topic,
+    title,
+    summary,
+    middle,
+    later,
+    action: extra + (steps[topic]?.[g.moving - 1] || action),
+    sensitive,
+  }
 }
 
 export function localReply(g, question, followup) {

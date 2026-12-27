@@ -1,3 +1,14 @@
+import { strokes } from './strokes.js'
+
+export const methods = {
+  combined: '文字＋时间',
+  time: '传统时间',
+  precise: '精细时间',
+  text: '文字起卦',
+  numbers: '报数起卦',
+  random: '随机起卦',
+}
+
 // 每组爻从下往上存储。1 为阳爻，0 为阴爻。数组顺序即先天八卦数。
 export const trigrams = [
   ['乾', '金', '111', '西北', '高处、圆形器具或金属物件旁'],
@@ -194,6 +205,8 @@ export function calendar(at) {
     day,
     leap,
     hourNumber,
+    minute: date.getUTCMinutes(),
+    second: date.getUTCSeconds(),
     yearName,
     hourName,
     label: `${yearName}年${monthName}${dayName} · ${hourName}`,
@@ -201,16 +214,61 @@ export function calendar(at) {
   }
 }
 
-export function cast({ method, numbers, at }) {
-  if (method !== 'time' && method !== 'numbers') throw Error('请选择一种起卦方式。')
+// Modern modes use stroke totals for the two halves and preserve character order in the moving line.
+function textValues(question) {
+  const chars = Array.from(checkQuestion(question).normalize('NFKC')).filter((c) => /[\p{L}\p{N}]/u.test(c))
+  if (chars.length < 2) throw Error('请至少写两个有效文字。')
+  const split = Math.floor(chars.length / 2)
+  const values = chars.map((c) => {
+    if (/^[0-9]$/.test(c)) return Number(c)
+    if (/^[A-Za-z]$/.test(c)) return c.toUpperCase().charCodeAt(0) - 64
+    return strokes(c.codePointAt(0)) || 1
+  })
+  const sum = (arr) => arr.reduce((a, b) => a + b, 0)
+  const left = sum(values.slice(0, split))
+  const right = sum(values.slice(split))
+  const weighted = values.reduce((s, n, i) => s + n * (i + 1), 0)
+  return { chars, values, split, left, right, weighted, line: weighted + chars.length }
+}
+
+// Sample only when the user submits. Replaying a record never takes another draw.
+export function randomDraw() {
+  const bytes = new Uint8Array(3)
+  do {
+    crypto.getRandomValues(bytes)
+  } while (bytes[2] >= 252)
+  return [1 + (bytes[0] % 8), 1 + (bytes[1] % 8), 1 + (bytes[2] % 6)]
+}
+
+export function cast({ method, numbers, at, question, draw }) {
+  if (typeof method !== 'string' || !Object.hasOwn(methods, method)) throw Error('请选择一种起卦方式。')
   if (!Number.isSafeInteger(at) || at < Date.UTC(1901, 0) || at >= Date.UTC(2101, 0))
     throw Error('起卦时间无效。')
   const cal = calendar(at)
   const sum = cal.yearNumber + cal.month + cal.day
+  const digits = (n) => Math.floor(n / 10) + (n % 10)
+  const clockDigits = digits(cal.minute) + digits(cal.second)
+  const text = method === 'combined' || method === 'text' ? textValues(question) : null
   let a = sum,
     b = sum + cal.hourNumber,
     c = b
-  if (method === 'numbers') {
+  if (method === 'combined' || method === 'precise') {
+    a += cal.minute + (text?.left || 0)
+    b += cal.second + (text?.right || 0)
+    c += clockDigits + (text?.line || 0)
+  } else if (method === 'text') {
+    a = text.left
+    b = text.right
+    c = text.line
+  } else if (method === 'random') {
+    if (
+      !Array.isArray(draw) ||
+      draw.length !== 3 ||
+      ![8, 8, 6].every((max, i) => Number.isInteger(draw[i]) && draw[i] >= 1 && draw[i] <= max)
+    )
+      throw Error('随机取数记录不完整。')
+    ;[a, b, c] = draw
+  } else if (method === 'numbers') {
     if (
       !Array.isArray(numbers) ||
       numbers.length !== 2 ||
@@ -222,7 +280,17 @@ export function cast({ method, numbers, at }) {
     b = numbers[1]
     c = a + b
   }
-  return { ...derive(remainder(a, 8), remainder(b, 8), remainder(c, 6)), cal, inputs: [a, b, c] }
+  const timestamp =
+    cal.date + (['combined', 'precise'].includes(method) ? ':' + String(cal.second).padStart(2, '0') : '')
+  return {
+    ...derive(remainder(a, 8), remainder(b, 8), remainder(c, 6)),
+    cal,
+    inputs: [a, b, c],
+    timestamp,
+    methodName: methods[method],
+    clockDigits,
+    text,
+  }
 }
 
 export function checkQuestion(question) {
