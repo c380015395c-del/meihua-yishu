@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf5eb">
+  <title>梅花易数 · 一事一问</title>
+  <link rel="icon" href="./assets/plum.svg">
+  <link rel="preload" as="font" type="font/woff2" href="./assets/brush.woff2" crossorigin>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
+</head>
+<body>
+  <div class="landscape" aria-hidden="true"></div>
+  <header>
+    <a class="brand" href="#home" aria-label="梅花易数首页"><img src="./assets/plum.svg" alt="">梅花易数</a>
+    <nav aria-label="常用功能">
+      <button id="guide-open"><i data-icon="book"></i><span>起卦指南</span></button>
+      <button id="history-open"><i data-icon="history"></i><span>历史卦录</span></button>
+      <b aria-hidden="true"></b>
+      <button id="settings-open" title="AI 设置" aria-label="AI 设置"><i data-icon="settings"></i><span>AI 设置</span></button>
+    </nav>
+  </header>
+  <main>
+    <section id="home">
+      <form id="ask" novalidate>
+        <h1>一事一问<span class="seal" aria-hidden="true">心易</span></h1>
+        <p class="invitation">静心片刻，写下此刻最想问的一件事。</p>
+        <div class="paper">
+          <textarea id="question" maxlength="200" aria-label="想问的事" placeholder="我想问…" rows="3"></textarea>
+          <div class="suggestions">
+            <div id="examples" aria-label="参考问题">
+              <button type="button" data-example="0"><i data-icon="heart"></i>感情</button>
+              <button type="button" data-example="1"><i data-icon="work"></i>事业</button>
+              <button type="button" data-example="2"><i data-icon="coin"></i>财运</button>
+              <button type="button" data-example="3"><i data-icon="search"></i>寻物</button>
+            </div>
+            <button type="button" id="erase" hidden><i data-icon="close"></i>清空</button>
+            <span id="counter">0 / 200</span>
+          </div>
+        </div>
+        <fieldset>
+          <legend>起卦方式</legend>
+          <div class="methods">
+            <label class="method">
+              <input type="radio" name="method" value="time" checked>
+              <i data-icon="clock"></i>
+              <span><strong>时间起卦</strong><small id="lunar-now">以当前时间起卦</small></span>
+              <span class="tick"><i data-icon="check"></i></span>
+            </label>
+            <label class="method">
+              <input type="radio" name="method" value="numbers">
+              <i data-icon="dice"></i>
+              <span><strong>报数起卦</strong><small>凭直觉报两个数</small></span>
+              <span class="tick"><i data-icon="check"></i></span>
+            </label>
+          </div>
+          <div id="number-fields" hidden>
+            <input id="first" inputmode="numeric" autocomplete="off" placeholder="第一个数（1–999）" aria-label="第一个数">
+            <input id="second" inputmode="numeric" autocomplete="off" placeholder="第二个数（1–999）" aria-label="第二个数">
+          </div>
+        </fieldset>
+        <p role="alert" id="form-error" class="error" hidden></p>
+        <button class="primary cast-button" type="submit"><i data-icon="bagua"></i>开始起卦</button>
+        <p class="note"><span></span>卦象仅供文化体验与自我思考<span></span></p>
+      </form>
+    </section>
+    <section id="reading" hidden></section>
+  </main>
+  <dialog id="modal" aria-labelledby="modal-title">
+    <div class="modal-head">
+      <h2 id="modal-title"></h2>
+      <button class="icon-button" aria-label="关闭" id="modal-close"><i data-icon="close"></i></button>
+    </div>
+    <div id="modal-body"></div>
+  </dialog>
+  <div id="toast" role="status" hidden></div>
+  <noscript>请在浏览器中启用 JavaScript 以使用排卦功能。</noscript>
+</body>
+</html>
