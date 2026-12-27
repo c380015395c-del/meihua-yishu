@@ -1,5 +1,6 @@
 // Static site. The active key is held in this module for the lifetime of the page only.
 import { cast, checkQuestion } from './engine.js'
+import { chatAddress, findPlatform } from './providers.js'
 
 let profile = null
 
@@ -8,8 +9,8 @@ const instructions =
 
 export function getProfile() {
   if (!profile) return { available: false }
-  const { url, format, model } = profile
-  return { available: true, address: url.href, provider: url.host, format, model }
+  const { url, platform, format, model } = profile
+  return { available: true, address: url.href, provider: url.host, platform, format, model }
 }
 
 export function clearProfile() {
@@ -47,16 +48,28 @@ export function normalizeAddress(value, format) {
   return url
 }
 
-function readDraft({ address, format, model, key }) {
+function readConnection({ platform, address, format, key }, publicList = false) {
+  const preset = findPlatform(platform)
+  if (!preset && platform !== 'custom') throw Error('请先选择密钥所属的模型平台。')
   const url = normalizeAddress(address, format)
-  model = model.trim()
-  if (!model || model.length > 200 || /[\s\x00-\x1f]/.test(model)) throw Error('请填写完整的模型 ID。')
+  if (preset && (url.href !== chatAddress(preset) || format !== 'openai'))
+    throw Error('地址与所选平台不匹配，请重新选择平台。')
+  if (publicList && preset?.publicList) return { url, platform, format }
   key = key.trim()
-  if (!key && profile?.url.href === url.href && profile.format === format) key = profile.key
+  if (!key && profile?.url.href === url.href && profile.format === format && profile.platform === platform)
+    key = profile.key
   if (!key) throw Error('首次使用或更换接口后，请填写自己的 API Key。')
   if (!/^[\x21-\x7e]{1,4096}$/.test(key)) throw Error('请检查密钥中是否有空格或换行。')
-  if (url.href.includes(key) || model.includes(key)) throw Error('请不要在地址或模型 ID 中填写密钥。')
-  return { url, format, model, key }
+  if (url.href.includes(key)) throw Error('请不要在地址中填写密钥。')
+  return { url, platform, format, key }
+}
+
+function readDraft(draft) {
+  const connection = readConnection(draft)
+  const model = draft.model.trim()
+  if (!model || model.length > 200 || /[\s\x00-\x1f]/.test(model)) throw Error('请填写完整的模型 ID。')
+  if (model.includes(connection.key)) throw Error('请不要在模型 ID 中填写密钥。')
+  return { ...connection, model }
 }
 
 export function applyProfile(data) {
@@ -83,7 +96,7 @@ function serviceError(status, data) {
   return '模型服务未能完成请求，请稍后重试。'
 }
 
-async function send({ url, format, model, key }, data, signal) {
+async function send({ url, format, model, key, platform }, data, signal) {
   const openAI = format === 'openai'
   const headers = { 'Content-Type': 'application/json' }
   if (!openAI) headers['anthropic-version'] = '2023-06-01'
@@ -97,27 +110,43 @@ async function send({ url, format, model, key }, data, signal) {
   if (data && !openAI) body.system = instructions
   if (openAI && url.origin === 'https://api.siliconflow.cn' && model === 'Qwen/Qwen3-8B')
     body.enable_thinking = false
+  if (platform === 'deepseek' && ['deepseek-flash', 'deepseek-v4-pro'].includes(model))
+    body.thinking = { type: 'disabled' }
+  if (platform === 'bailian' && ['qwen-plus', 'qwen-flash'].includes(model)) body.enable_thinking = false
+  if (platform === 'moonshot' && model.startsWith('kimi-k3.1-pro')) {
+    body.reasoning_effort = 'low'
+    if (!data) body.max_tokens = 1024
+  }
+  const result = await request(
+    url.href,
+    { method: 'POST', headers, body: JSON.stringify(body) },
+    signal,
+    60,
+  )
+  return responseText(result, openAI, key)
+}
+
+async function request(address, options, signal, seconds) {
   let response, result
   const controller = new AbortController()
   const abort = () => controller.abort()
-  const timer = setTimeout(abort, 60000)
+  const timer = setTimeout(abort, seconds * 1000)
+  if (signal?.aborted) abort()
   signal?.addEventListener('abort', abort, { once: true })
   try {
-    response = await fetch(url.href, {
-      method: 'POST',
+    response = await fetch(address, {
+      ...options,
       mode: 'cors',
       credentials: 'omit',
       redirect: 'error',
       referrerPolicy: 'no-referrer',
       cache: 'no-store',
       signal: controller.signal,
-      headers,
-      body: JSON.stringify(body),
     })
     result = await response.json().catch(() => null)
   } catch {
     if (controller.signal.aborted)
-      throw Error(signal?.aborted ? '已取消请求。' : '模型未在 60 秒内响应，请稍后重试。')
+      throw Error(signal?.aborted ? '已取消请求。' : `平台未在 ${seconds} 秒内响应，请稍后重试。`)
     throw Error('浏览器无法直连。请核对网络、HTTPS 地址，以及服务商是否允许跨域请求（CORS）。')
   } finally {
     clearTimeout(timer)
@@ -125,6 +154,34 @@ async function send({ url, format, model, key }, data, signal) {
   }
   if (!response.ok || result?.error)
     throw Error(serviceError(response.status, result) + '（HTTP ' + response.status + '）')
+  return result
+}
+
+export async function listModels(draft, signal) {
+  const preset = findPlatform(draft.platform)
+  if (!preset) throw Error('请先选择支持查询的平台。')
+  // The catalog endpoint is fixed by the selected platform, never inferred from a user's key.
+  const { key } = readConnection(draft, true)
+  const url = preset.base + (preset.list || '/models')
+  const headers = key ? { Authorization: 'Bearer ' + key } : {}
+  const excluded = [draft.key, profile?.key].filter(Boolean)
+  const result = await request(url, { method: 'GET', headers }, signal, 15)
+  const ids = new Set()
+  const skip =
+    /(?:^|[\/._:-])(?:embed(?:ding)?s?\d*|rerank\w*|moderation|whisper|tts|stt|image|audio|video|realtime|ocr|asr|batch)(?:$|[\/._:-])/i
+  for (const item of Array.isArray(result?.data) ? result.data : []) {
+    const id = item?.id
+    if (typeof id !== 'string' || !/^[a-zA-Z0-9][\w./:@+-]{0,199}$/.test(id) || skip.test(id)) continue
+    if (excluded.some(value => id.includes(value))) continue
+    const outputs = item.architecture?.output_modalities
+    if (Array.isArray(outputs) && !outputs.includes('text')) continue
+    ids.add(id)
+  }
+  if (!ids.size) throw Error('平台未返回可识别的对话模型。')
+  return [...ids].sort()
+}
+
+function responseText(result, openAI, key) {
   const choice = result?.choices?.[0]
   const content = openAI ? choice?.message?.content : result?.content
   const raw = Array.isArray(content)

@@ -1257,6 +1257,7 @@ details p {
   border-bottom: 1px solid var(--line);
 }
 .api-heading,
+.api-model-head,
 .api-buttons {
   display: flex;
   align-items: center;
@@ -1265,7 +1266,6 @@ details p {
   flex-wrap: wrap;
 }
 .api-heading small,
-#example-api,
 #reset-api {
   font-size: 13px;
   color: var(--muted);
@@ -1288,6 +1288,52 @@ details p {
   background: white;
   border: 1px solid var(--line);
   border-radius: 8px;
+}
+.api-panel select {
+  text-overflow: ellipsis;
+  min-width: 0;
+  cursor: pointer;
+}
+.api-panel :disabled {
+  cursor: default;
+}
+.api-panel select:disabled,
+.api-panel input:disabled {
+  color: var(--muted);
+  background: #f6f2ea;
+  opacity: 1;
+}
+.api-model-head {
+  gap: 4px;
+}
+.api-model-head label {
+  margin: 0;
+}
+#fetch-models {
+  color: var(--red);
+  font-size: 13px;
+  font-weight: 600;
+  min-height: 34px;
+  margin: 0 -4px 0 0;
+  padding: 0 4px;
+}
+#fetch-models:hover:enabled {
+  text-decoration: underline;
+}
+#modal-body .api-panel #model-note.recommended {
+  color: var(--red);
+  border-left: 2px solid #b34331;
+  padding: 6px 10px;
+  background: #f9eee5;
+}
+#modal-body .api-panel #key-note {
+  margin-bottom: 4px;
+}
+.api-buttons {
+  margin-top: 14px;
+}
+#destination {
+  overflow-wrap: anywhere;
 }
 dialog:has(.api-panel) {
   padding-block: 0;
@@ -1324,9 +1370,8 @@ dialog:has(.api-panel) .modal-head {
 #api-feedback {
   scroll-margin-block: 90px;
 }
-#example-api:hover,
 #reset-api:hover,
-#modal-body #destination {
+#modal-body #destination[title^='https'] {
   color: var(--red);
 }
 @media (max-width: 680px) {

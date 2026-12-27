@@ -1,13 +1,15 @@
 import { calendar, cast, checkQuestion } from './engine.js'
 import { explain, localReply } from './reading.js'
+import { platforms, findPlatform, chatAddress } from './providers.js'
 import {
   applyProfile,
   clearProfile,
   getProfile,
   interpret,
+  listModels,
   normalizeAddress,
   testProfile,
-} from './ai-client.js'
+} from './ai-client.js?v=2'
 
 const $ = (selector) => document.querySelector(selector)
 const esc = (value) =>
@@ -239,7 +241,7 @@ $('#guide-open').onclick = () =>
   <h3>报数起卦</h3><p>凭直觉写两个 1 到 999 的整数。第一个数取上卦，第二个数取下卦，两数之和取动爻，不另加时辰。</p>
   <h3>如何读卦</h3><p>卦数除以 8 取余，动爻除以 6 取余，余零分别取 8、6。爻从下往上数。以本卦看当下，互卦看过程，变卦看变化。红色标出本卦动爻。</p>
   <p>可在结果页展开推演依据，或沿用原卦追问。若有新事情，请另起一卦。</p>
-  <h3>使用自己的模型</h3><p>点右上角「AI 设置」，选择接口类型并填写地址、模型 ID 和自己的专用密钥。核对服务商域名后点「测试连接」，再点「应用设置」。只有支持浏览器跨域请求的服务才能使用。密钥只在本页内存中使用，刷新后需要重新填写。</p>
+  <h3>使用自己的模型</h3><p>点右上角「AI 设置」，选择发放密钥的平台，核对域名后填写专用密钥。可直接用推荐模型，也可以点「获取模型」或手动填写模型 ID。其他接口请选择「自定义」。点「测试连接」后再「应用设置」。服务商须允许浏览器跨域调用。密钥仅在本页内存中使用，刷新后需重新填写。</p>
   <p class="muted">时间法及体用参考《梅花易数》卷一至卷三。报数法和白话短释为本应用选用的解读方式。卦象不能可靠预测未来，重要决定请依据事实和专业意见。</p>`,
   )
 
@@ -272,23 +274,43 @@ function showSettings(next = null) {
     `
     <section class="api-panel">
       <div class="api-heading"><h3>连接自己的模型</h3><small>${provided ? '密钥仅本页有效' : '尚未配置'}</small></div>
-      <label for="api-format">接口类型</label>
-      <select id="api-format">
-        <option value="openai">OpenAI 兼容 · Chat Completions</option>
-        <option value="anthropic">Anthropic Messages · x-api-key</option>
-        <option value="anthropic-bearer">Anthropic Messages · Bearer</option>
+      <label for="api-platform">模型平台</label>
+      <select id="api-platform" autocomplete="off">
+        <option value="">请选择发放 API Key 的平台</option>
+        ${platforms.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
+        <option value="custom">自定义 · 其他兼容平台</option>
       </select>
-      <label for="api-address">API 地址</label>
-      <input id="api-address" type="url" placeholder="https://api.siliconflow.cn/v1" value="${esc(settings.address || '')}" autocomplete="off" spellcheck="false">
-      <label for="api-model">模型 ID</label>
-      <input id="api-model" value="${esc(settings.model || '')}" placeholder="例如 Qwen/Qwen3-8B" autocomplete="off" spellcheck="false" maxlength="200">
-      <label for="api-key">API Key</label>
-      <input id="api-key" type="password" autocomplete="new-password" placeholder="请输入自己的 API Key" spellcheck="false">
-      <p id="key-note" class="muted">仅在本页内存中使用，刷新或关闭页面后清除。请使用限额、可撤销的专用密钥。</p>
+      <div id="api-custom" hidden>
+        <label for="api-format">接口类型</label>
+        <select id="api-format">
+          <option value="openai">OpenAI 兼容 · Chat Completions</option>
+          <option value="anthropic">Anthropic Messages · x-api-key</option>
+          <option value="anthropic-bearer">Anthropic Messages · Bearer</option>
+        </select>
+        <label for="api-address">API 地址</label>
+        <input id="api-address" type="url" placeholder="https://…/v1" autocomplete="off" spellcheck="false">
+      </div>
       <p id="destination" class="muted"></p>
+      <p id="platform-note" class="muted" hidden></p>
+      <label for="api-key">API Key</label>
+      <input id="api-key" type="password" autocomplete="new-password" aria-describedby="key-note destination" placeholder="请输入自己的 API Key" spellcheck="false">
+      <p id="key-note" class="muted">刷新或关闭后清除。建议使用限额密钥。</p>
+      <div id="model-picker">
+        <div class="api-model-head">
+          <label for="api-model-select">对话模型</label>
+          <button id="fetch-models" type="button">获取模型</button>
+        </div>
+        <select id="api-model-select" aria-describedby="model-note list-status" autocomplete="off"></select>
+        <p class="muted" id="list-status" role="status" hidden></p>
+      </div>
+      <div id="manual-model" hidden>
+        <label for="api-model">模型 ID</label>
+        <input id="api-model" placeholder="请输入服务商提供的完整模型 ID" autocomplete="off" spellcheck="false" maxlength="200">
+      </div>
+      <p id="model-note" class="muted" aria-live="polite" hidden></p>
       <div class="api-buttons">
         <button class="secondary" id="test-api">测试连接</button>
-        ${provided ? '<button id="reset-api">清除本页密钥</button>' : '<button id="example-api">填入硅基流动示例</button>'}
+        ${provided ? '<button id="reset-api">清除本页密钥</button>' : ''}
       </div>
       <p id="api-feedback" role="status" hidden></p>
       <p class="muted">测试只发固定短句，可能计费。接口需要允许浏览器跨域请求。</p>
@@ -300,20 +322,23 @@ function showSettings(next = null) {
     <div class="actions"><button class="primary" id="apply">${next ? '应用并继续' : '应用设置'}</button></div>`,
   )
   const panel = $('.api-panel')
-  const format = $('#api-format'),
+  const platform = $('#api-platform'),
+    format = $('#api-format'),
     address = $('#api-address'),
     model = $('#api-model'),
+    pick = $('#api-model-select'),
     key = $('#api-key')
   const test = $('#test-api'),
     apply = $('#apply'),
     feedback = $('#api-feedback'),
     reset = $('#reset-api'),
-    example = $('#example-api')
+    fetchModels = $('#fetch-models'),
+    listStatus = $('#list-status')
   const auto = $('#auto'),
     keepInput = $('#keep'),
     dest = $('#destination')
-  format.value = settings.format || 'openai'
   const draft = () => ({
+    platform: platform.value,
     format: format.value,
     address: address.value.trim(),
     model: model.value.trim(),
@@ -326,10 +351,17 @@ function showSettings(next = null) {
       url = normalizeAddress(address.value, format.value)
     } catch {}
     dest.textContent = url
-      ? '密钥将直接发送到 ' + url.host + '，请确认这是你信任的服务商。'
-      : '请填写模型服务商提供的 HTTPS 地址。'
-    key.placeholder =
-      provided && url?.href === settings.address && format.value === settings.format
+      ? '密钥接收方 · ' + url.host
+      : platform.value
+        ? '请填写模型服务商提供的 HTTPS 地址。'
+        : '密钥前缀可能相同，请根据申请密钥的网站选择。'
+    dest.title = url?.href || ''
+    key.placeholder = !platform.value
+      ? '请先选择平台'
+      : provided &&
+          url?.href === settings.address &&
+          format.value === settings.format &&
+          platform.value === settings.platform
         ? '已配置，留空沿用本页密钥'
         : '请输入自己的 API Key'
   }
@@ -339,12 +371,97 @@ function showSettings(next = null) {
     feedback.scrollIntoView({ block: 'nearest' })
   }
   const lock = (busy) => {
-    for (const el of [format, address, model, key, apply, test, example, auto]) if (el) el.disabled = busy
+    for (const el of [platform, format, address, model, key, apply, test, pick, fetchModels, auto])
+      el.disabled = busy
+    if (!busy) {
+      pick.disabled = fetchModels.disabled = !findPlatform(platform.value)
+      test.disabled = key.disabled = !platform.value
+    }
   }
-  panel.oninput = update
-  address.addEventListener('input', () => {
+  let catalog
+  function showChoice() {
+    const preset = findPlatform(platform.value)
+    const selected = preset?.models.find((m) => m.id === pick.value)
+    const manual = platform.value === 'custom' || (preset && !pick.value)
+    $('#manual-model').hidden = !manual
+    if (!manual) model.value = pick.value
+    const hint = $('#model-note')
+    hint.classList.toggle('recommended', !!selected?.reason)
+    report(hint, selected?.reason ? '推荐 · ' + selected.reason : selected?.note)
+    if (catalog) {
+      const notice =
+        pick.value && !catalog.includes(pick.value)
+          ? '当前预设未列出，可展开更换。'
+          : '请测试连接以确认权限。'
+      report(listStatus, `平台返回 ${catalog.length} 个候选模型。${notice}`)
+    } else report(listStatus)
+  }
+  function renderModels(current, ids, manual = false) {
+    const preset = findPlatform(platform.value)
+    catalog = ids
+    pick.replaceChildren()
+    if (preset) {
+      const names = new Map(preset.models.map((m) => [m.id, m.reason ? '推荐 · ' + m.id : m.id]))
+      const add = (group, id) => group.append(new Option(names.get(id) || id, id))
+      if (ids) {
+        const returned = new Set(ids)
+        const group = document.createElement('optgroup')
+        group.label = '平台返回'
+        for (const id of names.keys()) if (returned.has(id)) add(group, id)
+        for (const id of ids) if (!names.has(id)) add(group, id)
+        pick.append(group)
+        const missing = [...names.keys()].filter((id) => !returned.has(id))
+        if (missing.length) {
+          const fallback = document.createElement('optgroup')
+          fallback.label = '其他预设 · 请确认权限'
+          for (const id of missing) add(fallback, id)
+          pick.append(fallback)
+        }
+      } else {
+        for (const id of names.keys()) add(pick, id)
+        if (current && !names.has(current)) add(pick, current)
+      }
+      pick.append(new Option('手动填写模型 ID', ''))
+      if (manual) pick.value = ''
+      else if (current && (!ids || ids.includes(current) || names.has(current))) pick.value = current
+      else if (current) pick.value = ''
+    } else if (!platform.value) {
+      pick.append(new Option('选择平台后显示推荐模型', ''))
+    }
+    showChoice()
+  }
+  function changePlatform(initial = false) {
+    const preset = findPlatform(platform.value)
+    const custom = platform.value === 'custom'
     key.value = ''
-  })
+    model.value = initial ? settings.model || '' : ''
+    format.value = initial ? settings.format || 'openai' : 'openai'
+    address.value = preset ? chatAddress(preset) : initial ? settings.address || '' : ''
+    $('#api-custom').hidden = !custom
+    $('#model-picker').hidden = custom
+    report($('#platform-note'), preset?.hint)
+    renderModels(model.value)
+    lock(false)
+    update()
+  }
+  platform.value = settings.platform || ''
+  changePlatform(true)
+  platform.onchange = () => changePlatform()
+  pick.onchange = () => {
+    model.value = ''
+    showChoice()
+    update()
+    if (!pick.value) model.focus()
+  }
+  key.oninput = () => {
+    if (catalog) renderModels(pick.value, null, !pick.value)
+    report(feedback)
+  }
+  model.oninput = () => report(feedback)
+  address.oninput = () => {
+    key.value = ''
+    update()
+  }
   format.onchange = () => {
     key.value = ''
     address.value = address.value.replace(
@@ -353,16 +470,23 @@ function showSettings(next = null) {
     )
     update()
   }
-  if (example)
-    example.onclick = () => {
-      key.value = ''
-      format.value = 'openai'
-      address.value = 'https://api.siliconflow.cn/v1/chat/completions'
-      model.value = 'Qwen/Qwen3-8B'
-      update()
-      key.focus()
+  fetchModels.onclick = async () => {
+    const controller = (testing = new AbortController())
+    lock(true)
+    fetchModels.textContent = '正在获取…'
+    report(feedback)
+    try {
+      const ids = await listModels(draft(), controller.signal)
+      if (controller.signal.aborted || !panel.isConnected) return
+      renderModels(model.value, ids, !pick.value)
+    } catch (e) {
+      if (!controller.signal.aborted) info(e.message + ' 仍可选择预设或手动填写模型 ID。')
+    } finally {
+      if (testing === controller) testing = null
+      fetchModels.textContent = '获取模型'
+      lock(false)
     }
-  update()
+  }
   if (reset)
     reset.onclick = () => {
       clearKeys()
