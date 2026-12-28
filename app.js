@@ -1,6 +1,6 @@
 import { calendar, cast, checkQuestion, methods, randomDraw } from './engine.js?v=3'
 import { explain, localReply } from './reading.js?v=3'
-import { platforms, defaultPlatform, findPlatform, chatAddress } from './providers.js?v=4'
+import { platforms, defaultPlatform, findPlatform, chatAddress } from './providers.js?v=5'
 import {
   applyProfile,
   clearProfile,
@@ -9,7 +9,7 @@ import {
   listModels,
   normalizeAddress,
   testProfile,
-} from './ai-client.js?v=4'
+} from './ai-client.js?v=5'
 
 const $ = (selector) => document.querySelector(selector)
 const esc = (value) =>
@@ -272,7 +272,7 @@ $('#guide-open').onclick = () =>
   <h3>随机起卦</h3><p>浏览器分别从 1 至 8、1 至 8、1 至 6 中等概率抽取三个数。查看卦录和继续追问都沿用初次结果。</p>
   <h3>如何读卦</h3><p>卦数除以 8 取余，动爻除以 6 取余，余零分别取 8、6。爻从下往上数。以本卦看当下，互卦看过程，变卦看变化。红色标出本卦动爻。</p>
   <p>可在结果页展开推演依据，或沿用原卦追问。若有新事情，请另起一卦。</p>
-  <h3>使用自己的模型</h3><p>「AI 设置」默认选择 GPT+ 中转站。点击「一键获取 API 密钥」打开 GPT+，登录后在控制台的「令牌」页创建密钥，再回到本页粘贴。已有其他平台的密钥，请先切换到对应平台并核对域名。</p>
+  <h3>使用自己的模型</h3><p>「AI 设置」默认选择 GPT+。点击「一键获取 API 密钥」打开 GPT+，登录后在控制台的「令牌」页创建密钥，再回到本页粘贴。已有其他平台的密钥，请先切换到对应平台并核对域名。</p>
   <p>可直接用推荐模型，也可以点「获取模型」或手动填写模型 ID。其他接口请选择「自定义」。点「测试连接」后再「应用设置」。服务商须允许浏览器跨域调用。密钥仅在本页内存中使用，刷新后需重新填写。</p>
   <p class="muted">传统时间法及体用参考《梅花易数》。文字、精细时间、文字＋时间与随机取数为本应用的现代扩展。共 64 种本卦、6 个动爻位置，输入不同也可能同卦。卦象不能可靠预测未来，重要决定请依据事实和专业意见。</p>`,
   )
@@ -325,7 +325,7 @@ function showSettings(next = null) {
       <p id="platform-note" class="muted" hidden></p>
       <div class="api-field-head">
         <label for="api-key">API 密钥</label>
-        <a id="get-api-key" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="在新标签页打开 GPT+ 中转站" hidden>一键获取 API 密钥 ${icon('external')}</a>
+        <a id="get-api-key" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="在新标签页打开 GPT+" hidden>一键获取 API 密钥 ${icon('external')}</a>
       </div>
       <input id="api-key" type="password" autocomplete="new-password" aria-describedby="key-note destination platform-note" placeholder="请输入自己的 API Key" spellcheck="false">
       <p id="key-note" class="muted">刷新或关闭后清除。建议使用限额密钥。</p>
@@ -673,7 +673,8 @@ function proof(r, g) {
 function updateAIControls() {
   if (!active || !$('#mode')) return
   $('#mode').textContent = aiEnabled ? 'AI 追问已开启' : '本地解读'
-  $('#ai-read').hidden = active.chat.some((t) => !t.q)
+  const readingPending = !!working && $('#pending').parentElement === $('#deep-reading')
+  $('#ai-read').hidden = readingPending || active.chat.some((t) => !t.q)
   $('#ai-read').disabled = !!working
   $('#send').disabled = !!working
   $('#followup').disabled = !!working
@@ -689,7 +690,7 @@ function updateAIControls() {
 function renderChat() {
   const deep = active.chat.find((t) => !t.q)
   $('#deep-answer').innerHTML = deep
-    ? `<div class="answer"><strong>${icon('ai')} AI 深度解读</strong><p>${esc(deep.a)}</p></div>`
+    ? `<div class="answer"><h3>${icon('ai')} AI 深度解读</h3><p>${esc(deep.a)}</p></div>`
     : ''
   $('#messages').innerHTML = active.chat
     .filter((t) => t.q)
@@ -717,15 +718,17 @@ function reading(r) {
     ${proof(r, g)}
     <div class="summary-head">
       <h3>卦象解读</h3>
-      <button id="ai-read" class="secondary">${icon('ai')}AI 深度解读</button>
+      <small>本地规则 · ${view.topic}</small>
     </div>
-    <div id="deep-answer" aria-live="polite"></div>
-    <div id="deep-error" role="alert" class="error" hidden></div>
-    <p class="muted">本地规则 · ${view.topic}</p>
     <p class="judgement">${view.title}</p>
     <p>${view.summary}</p>
     ${view.sensitive ? '' : `<p>${view.middle}</p>`}
     <div class="action"><strong>可以尝试</strong>${view.action}</div>
+    <div id="deep-reading">
+      <button id="ai-read" class="primary" type="button" aria-controls="deep-answer">${icon('ai')}AI 深度解读</button>
+      <div id="deep-answer" aria-live="polite"></div>
+      <div id="deep-error" role="alert" class="error" hidden></div>
+    </div>
     <div id="chat">
       <div id="messages"></div>
       <div id="pending" role="status" hidden>正在解读这一卦…<button id="stop">取消</button></div>

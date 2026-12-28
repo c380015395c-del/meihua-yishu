@@ -1,6 +1,6 @@
 // Static site. The active key is held in this module for the lifetime of the page only.
 import { cast, checkQuestion } from './engine.js?v=3'
-import { chatAddress, findPlatform } from './providers.js?v=4'
+import { chatAddress, findPlatform } from './providers.js?v=5'
 
 let profile = null
 

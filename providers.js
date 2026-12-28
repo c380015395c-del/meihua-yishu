@@ -3,10 +3,10 @@ export const defaultPlatform = 'yiming'
 export const platforms = [
   {
     id: defaultPlatform,
-    name: 'GPT+ 中转站（默认）',
+    name: 'GPT+（默认）',
     base: 'https://yimingpaper.com/v1',
     keyURL: 'https://yimingpaper.com/',
-    hint: '请使用 GPT+ 签发的密钥。解读内容将经中转站发送至模型服务商。',
+    hint: '请使用 GPT+ 签发的密钥。GPT+ 会将解读请求转发给模型服务商。',
     models: [
       { id: 'deepseek-ai/DeepSeek-V4-Flash', label: 'DeepSeek V4 Flash', reason: '适合日常解卦与追问。' },
       {
