@@ -1,6 +1,6 @@
 import { calendar, cast, checkQuestion, methods, randomDraw } from './engine.js?v=3'
 import { explain, localReply } from './reading.js?v=3'
-import { platforms, findPlatform, chatAddress } from './providers.js'
+import { platforms, defaultPlatform, findPlatform, chatAddress } from './providers.js?v=4'
 import {
   applyProfile,
   clearProfile,
@@ -9,7 +9,7 @@ import {
   listModels,
   normalizeAddress,
   testProfile,
-} from './ai-client.js?v=3'
+} from './ai-client.js?v=4'
 
 const $ = (selector) => document.querySelector(selector)
 const esc = (value) =>
@@ -39,6 +39,7 @@ const icons = {
   check: '<path d="m5 12 4.5 5L19 7"/>',
   back: '<path d="m10 5-7 7 7 7M3 12h18"/>',
   next: '<path d="m9 5 7 7-7 7"/>',
+  external: '<path d="M14 4h6v6M20 4 10 14M10 5H5a1 1 0 0 0-1 1v13a1 1 0 0 0 1 1h13a1 1 0 0 0 1-1v-5"/>',
   trash: '<path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7"/>',
   send: '<path d="m3 9 18-6-6 18-4-8-8-4ZM11 13 21 3"/>',
   ai: '<path d="M10 4Q9 12 2 13q7 1 8 9 1-8 8-9-7-1-8-9ZM19 2v6m-3-3h6M19 17v4m-2-2h4"/>',
@@ -271,7 +272,8 @@ $('#guide-open').onclick = () =>
   <h3>随机起卦</h3><p>浏览器分别从 1 至 8、1 至 8、1 至 6 中等概率抽取三个数。查看卦录和继续追问都沿用初次结果。</p>
   <h3>如何读卦</h3><p>卦数除以 8 取余，动爻除以 6 取余，余零分别取 8、6。爻从下往上数。以本卦看当下，互卦看过程，变卦看变化。红色标出本卦动爻。</p>
   <p>可在结果页展开推演依据，或沿用原卦追问。若有新事情，请另起一卦。</p>
-  <h3>使用自己的模型</h3><p>点右上角「AI 设置」，选择发放密钥的平台，核对域名后填写专用密钥。可直接用推荐模型，也可以点「获取模型」或手动填写模型 ID。其他接口请选择「自定义」。点「测试连接」后再「应用设置」。服务商须允许浏览器跨域调用。密钥仅在本页内存中使用，刷新后需重新填写。</p>
+  <h3>使用自己的模型</h3><p>「AI 设置」默认选择 GPT+ 中转站。点击「一键获取 API 密钥」打开 GPT+，登录后在控制台的「令牌」页创建密钥，再回到本页粘贴。已有其他平台的密钥，请先切换到对应平台并核对域名。</p>
+  <p>可直接用推荐模型，也可以点「获取模型」或手动填写模型 ID。其他接口请选择「自定义」。点「测试连接」后再「应用设置」。服务商须允许浏览器跨域调用。密钥仅在本页内存中使用，刷新后需重新填写。</p>
   <p class="muted">传统时间法及体用参考《梅花易数》。文字、精细时间、文字＋时间与随机取数为本应用的现代扩展。共 64 种本卦、6 个动爻位置，输入不同也可能同卦。卦象不能可靠预测未来，重要决定请依据事实和专业意见。</p>`,
   )
 
@@ -306,7 +308,6 @@ function showSettings(next = null) {
       <div class="api-heading"><h3>连接自己的模型</h3><small>${provided ? '密钥仅本页有效' : '尚未配置'}</small></div>
       <label for="api-platform">模型平台</label>
       <select id="api-platform" autocomplete="off">
-        <option value="">请选择发放 API Key 的平台</option>
         ${platforms.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}
         <option value="custom">自定义 · 其他兼容平台</option>
       </select>
@@ -322,11 +323,14 @@ function showSettings(next = null) {
       </div>
       <p id="destination" class="muted"></p>
       <p id="platform-note" class="muted" hidden></p>
-      <label for="api-key">API Key</label>
-      <input id="api-key" type="password" autocomplete="new-password" aria-describedby="key-note destination" placeholder="请输入自己的 API Key" spellcheck="false">
+      <div class="api-field-head">
+        <label for="api-key">API 密钥</label>
+        <a id="get-api-key" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer" title="在新标签页打开 GPT+ 中转站" hidden>一键获取 API 密钥 ${icon('external')}</a>
+      </div>
+      <input id="api-key" type="password" autocomplete="new-password" aria-describedby="key-note destination platform-note" placeholder="请输入自己的 API Key" spellcheck="false">
       <p id="key-note" class="muted">刷新或关闭后清除。建议使用限额密钥。</p>
       <div id="model-picker">
-        <div class="api-model-head">
+        <div class="api-field-head">
           <label for="api-model-select">对话模型</label>
           <button id="fetch-models" type="button">获取模型</button>
         </div>
@@ -393,7 +397,9 @@ function showSettings(next = null) {
           format.value === settings.format &&
           platform.value === settings.platform
         ? '已配置，留空沿用本页密钥'
-        : '请输入自己的 API Key'
+        : platform.value === defaultPlatform
+          ? '粘贴在 GPT+ 创建的 API 密钥'
+          : '请输入自己的 API Key'
   }
   const info = (message, success = false) => {
     feedback.className = success ? 'tested' : 'error'
@@ -412,6 +418,7 @@ function showSettings(next = null) {
   function showChoice() {
     const preset = findPlatform(platform.value)
     const selected = preset?.models.find((m) => m.id === pick.value)
+    pick.title = pick.value
     const manual = platform.value === 'custom' || (preset && !pick.value)
     $('#manual-model').hidden = !manual
     if (!manual) model.value = pick.value
@@ -431,7 +438,9 @@ function showSettings(next = null) {
     catalog = ids
     pick.replaceChildren()
     if (preset) {
-      const names = new Map(preset.models.map((m) => [m.id, m.reason ? '推荐 · ' + m.id : m.id]))
+      const names = new Map(
+        preset.models.map((m) => [m.id, (m.reason ? '推荐 · ' : '') + (m.label || m.id)]),
+      )
       const add = (group, id) => group.append(new Option(names.get(id) || id, id))
       if (ids) {
         const returned = new Set(ids)
@@ -469,12 +478,16 @@ function showSettings(next = null) {
     address.value = preset ? chatAddress(preset) : initial ? settings.address || '' : ''
     $('#api-custom').hidden = !custom
     $('#model-picker').hidden = custom
+    const getKey = $('#get-api-key')
+    getKey.hidden = !preset?.keyURL
+    if (preset?.keyURL) getKey.href = preset.keyURL
+    else getKey.removeAttribute('href')
     report($('#platform-note'), preset?.hint)
     renderModels(model.value)
     lock(false)
     update()
   }
-  platform.value = settings.platform || ''
+  platform.value = settings.platform || defaultPlatform
   changePlatform(true)
   platform.onchange = () => changePlatform()
   pick.onchange = () => {
@@ -540,7 +553,9 @@ function showSettings(next = null) {
     }
   }
   apply.onclick = () => {
-    if (provided || next || auto.checked || address.value || model.value || key.value) {
+    // A preselected address and model must not require a key to save history preferences.
+    const customDraft = platform.value === 'custom' && (address.value || model.value)
+    if (provided || next || auto.checked || key.value || customDraft) {
       try {
         settings = applyProfile(draft())
       } catch (e) {
@@ -561,7 +576,7 @@ function showSettings(next = null) {
     modal.close()
     updateAIControls()
     if (next) acceptAI(next)
-    else toast('设置已生效')
+    else toast(settings.available ? '设置已生效' : '已保存卦录偏好，AI 尚未启用')
   }
 }
 $('#settings-open').onclick = () => showSettings()

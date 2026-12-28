@@ -1282,7 +1282,7 @@ details p {
   border-bottom: 1px solid var(--line);
 }
 .api-heading,
-.api-model-head,
+.api-field-head,
 .api-buttons {
   display: flex;
   align-items: center;
@@ -1328,12 +1328,13 @@ details p {
   background: #f6f2ea;
   opacity: 1;
 }
-.api-model-head {
+.api-field-head {
   gap: 4px;
 }
-.api-model-head label {
+.api-field-head label {
   margin: 0;
 }
+#get-api-key,
 #fetch-models {
   color: var(--red);
   font-size: 13px;
@@ -1342,6 +1343,17 @@ details p {
   margin: 0 -4px 0 0;
   padding: 0 4px;
 }
+#get-api-key {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  letter-spacing: 0.02em;
+}
+#get-api-key svg {
+  width: 15px;
+  height: 15px;
+}
+#get-api-key:hover,
 #fetch-models:hover:enabled {
   text-decoration: underline;
 }

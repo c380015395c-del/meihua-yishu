@@ -1,5 +1,27 @@
 // Curated choices for Chinese readings. Only a successful chat request verifies access.
+export const defaultPlatform = 'yiming'
 export const platforms = [
+  {
+    id: defaultPlatform,
+    name: 'GPT+ 中转站（默认）',
+    base: 'https://yimingpaper.com/v1',
+    keyURL: 'https://yimingpaper.com/',
+    hint: '请使用 GPT+ 签发的密钥。解读内容将经中转站发送至模型服务商。',
+    models: [
+      { id: 'deepseek-ai/DeepSeek-V4-Flash', label: 'DeepSeek V4 Flash', reason: '适合日常解卦与追问。' },
+      {
+        id: 'deepseek-ai/DeepSeek-V4.1-Flash',
+        label: 'DeepSeek V4.1 Flash',
+        note: '适合需要快速回应的简短追问。',
+      },
+      {
+        id: 'Qwen/Qwen3.5-122B-A10B',
+        label: 'Qwen3.5 122B A10B',
+        note: '适合结合较长的问题背景进行解读。',
+      },
+      { id: 'deepseek-ai/DeepSeek-V4-Pro', label: 'DeepSeek V4 Pro', note: '适合梳理复杂情境。' },
+    ],
+  },
   {
     id: 'deepseek',
     name: 'DeepSeek · 深度求索',
