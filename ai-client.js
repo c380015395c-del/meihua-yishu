@@ -109,24 +109,65 @@ async function send({ url, format, model, key, platform }, data, signal) {
   if (data && !openAI) body.system = instructions
   if (openAI && url.origin === 'https://api.siliconflow.cn' && model === 'Qwen/Qwen3-8B')
     body.enable_thinking = false
-  if (platform === 'deepseek' && ['deepseek-flash', 'deepseek-v4-pro'].includes(model))
+  if (platform === 'deepseek' && ['deepseek-flash', 'deepseek-v4-pro'].includes(model)) {
     body.thinking = { type: 'disabled' }
+    body.stream = true
+  }
   if (platform === 'bailian' && ['qwen-plus', 'qwen-flash'].includes(model)) body.enable_thinking = false
   if (platform === 'moonshot' && model.startsWith('kimi-k3.1-pro')) {
     body.reasoning_effort = 'low'
     if (!data) body.max_tokens = 1024
   }
-  const result = await request(
+  const { result, status } = await request(
     url.href,
     { method: 'POST', headers, body: JSON.stringify(body) },
     signal,
     60,
   )
-  return responseText(result, openAI, key)
+  return responseText(result, openAI, key, status)
+}
+
+// Never display upstream text or parsing exceptions. They can contain credentials or private content.
+function responseError(status, message) {
+  return Error(`${message}（HTTP ${status}）`)
+}
+
+function parseJSON(text) {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
+}
+
+// DeepSeek sends content deltas, optional keep-alive comments, then data: [DONE].
+// Only assemble the public answer. Do not substitute reasoning for missing text.
+function parseStream(text, status) {
+  let content = '',
+    reasoning = false,
+    finish = null
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (!line.startsWith('data:')) continue
+    const payload = line.slice(5).trim()
+    if (!payload) continue
+    if (payload === '[DONE]') {
+      return { choices: [{ message: { content, reasoning_content: reasoning }, finish_reason: finish }] }
+    }
+    const event = parseJSON(payload)
+    if (!event) throw responseError(status, '平台返回的流式数据无法解析，请重试。')
+    if (event.error) throw responseError(status, serviceError(status, event))
+    const choice = event.choices?.[0]
+    if (!choice) continue
+    const delta = choice.delta
+    if (typeof delta?.content === 'string') content += delta.content
+    if (delta?.reasoning_content) reasoning = true
+    if (choice.finish_reason) finish = choice.finish_reason
+  }
+  throw responseError(status, '平台的流式响应在结束前中断，请检查网络后重试。')
 }
 
 async function request(address, options, signal, seconds) {
-  let response, result
+  let response, raw
   const controller = new AbortController()
   const abort = () => controller.abort()
   const timer = setTimeout(abort, seconds * 1000)
@@ -142,18 +183,25 @@ async function request(address, options, signal, seconds) {
       cache: 'no-store',
       signal: controller.signal,
     })
-    result = await response.json().catch(() => null)
+    raw = (await response.text()).trim()
   } catch {
     if (controller.signal.aborted)
       throw Error(signal?.aborted ? '已取消请求。' : `平台未在 ${seconds} 秒内响应，请稍后重试。`)
+    if (response) throw responseError(response.status, '已连接到平台，但读取响应时连接中断。请重试。')
     throw Error('浏览器无法直连。请核对网络、HTTPS 地址，以及服务商是否允许跨域请求（CORS）。')
   } finally {
     clearTimeout(timer)
     signal?.removeEventListener('abort', abort)
   }
-  if (!response.ok || result?.error)
-    throw Error(serviceError(response.status, result) + '（HTTP ' + response.status + '）')
-  return result
+  const { status } = response
+  if (!response.ok) throw responseError(status, serviceError(status, parseJSON(raw)))
+  if (!raw) throw responseError(status, '平台返回了空响应，请稍后重试。')
+  if (raw.startsWith('<')) throw responseError(status, '接口返回了网页，请检查 API 地址或网络代理。')
+  const result = /^data:/m.test(raw) || raw.startsWith(':') ? parseStream(raw, status) : parseJSON(raw)
+  if (!result || typeof result !== 'object')
+    throw responseError(status, '无法解析平台响应，请核对接口格式或重试。')
+  if (result.error) throw responseError(status, serviceError(status, result))
+  return { result, status }
 }
 
 export async function listModels(draft, signal) {
@@ -164,7 +212,7 @@ export async function listModels(draft, signal) {
   const url = preset.base + (preset.list || '/models')
   const headers = key ? { Authorization: 'Bearer ' + key } : {}
   const excluded = [draft.key, profile?.key].filter(Boolean)
-  const result = await request(url, { method: 'GET', headers }, signal, 15)
+  const { result } = await request(url, { method: 'GET', headers }, signal, 15)
   const ids = new Set()
   const skip =
     /(?:^|[\/._:-])(?:embed(?:ding)?s?\d*|rerank\w*|moderation|whisper|tts|stt|image|audio|video|realtime|ocr|asr|batch)(?:$|[\/._:-])/i
@@ -180,8 +228,17 @@ export async function listModels(draft, signal) {
   return [...ids].sort()
 }
 
-function responseText(result, openAI, key) {
+function responseText(result, openAI, key, status) {
   const choice = result?.choices?.[0]
+  const finish = openAI ? choice?.finish_reason : result?.stop_reason
+  if (finish === 'length' || finish === 'max_tokens')
+    throw responseError(status, '模型输出达到长度上限，请精简问题或换用非推理模型。')
+  if (finish === 'content_filter' || choice?.message?.refusal)
+    throw responseError(status, '模型服务过滤或拒绝了这次请求，没有可用的回答。')
+  if (finish === 'insufficient_system_resource' || finish === 'aborted')
+    throw responseError(status, '平台在生成回答时中断了请求，请稍后重试。')
+  if (openAI && !choice?.message)
+    throw responseError(status, '平台响应中缺少对话消息，请检查接口类型或稍后重试。')
   const content = openAI ? choice?.message?.content : result?.content
   const raw = Array.isArray(content)
     ? content
@@ -189,10 +246,10 @@ function responseText(result, openAI, key) {
         .map((c) => c.text)
         .join('\n')
     : content
-  if (result?.stop_reason === 'max_tokens' || choice?.finish_reason === 'length')
-    throw Error('模型输出达到长度上限。请精简问题或使用非推理模型。')
   const answer = typeof raw === 'string' ? raw.replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '').trim() : ''
-  if (!answer) throw Error('模型没有返回文字。请核对接口类型和模型 ID。')
+  if (!answer && (choice?.message?.reasoning_content || /<think>/i.test(raw || '')))
+    throw responseError(status, '模型仅返回了思考内容，没有最终回答。请重试或更换模型。')
+  if (!answer) throw responseError(status, '已收到模型响应，但回答正文为空。请重试或更换模型。')
   return answer.replaceAll(key, '[已隐藏]').slice(0, 3500)
 }
 

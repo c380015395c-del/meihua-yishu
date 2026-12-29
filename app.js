@@ -9,7 +9,7 @@ import {
   listModels,
   normalizeAddress,
   testProfile,
-} from './ai-client.js?v=5'
+} from './ai-client.js?v=6'
 
 const $ = (selector) => document.querySelector(selector)
 const esc = (value) =>
@@ -543,7 +543,7 @@ function showSettings(next = null) {
     report(feedback)
     try {
       await testProfile(draft(), controller.signal)
-      if (panel.isConnected) info('连接成功，模型已返回文字。请应用设置。', true)
+      if (panel.isConnected && !controller.signal.aborted) info('连接成功，模型已返回文字。请应用设置。', true)
     } catch (e) {
       if (!controller.signal.aborted) info(e.message)
     } finally {
